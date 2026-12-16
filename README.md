@@ -17,8 +17,8 @@ Exposes 11 mail tools so AI assistants can interact with your iCloud Mail direct
 | `mark_unread` | Mark a message as unread |
 | `flag_email` | Flag (star) a message |
 | `unflag_email` | Remove the flag from a message |
-| `create_draft` | Create a new draft email in the Drafts folder (supports file attachments) |
-| `create_draft_reply` | Create a reply draft laid out like Apple Mail: HTML + plain text, original quoted with its formatting and inline images, one `Re:`, threading headers; answers the newest message of the thread across all folders (`latest_in_thread`, default on), and if that is your own mail it goes to its recipients; black text forced by Outlook is dropped from the quote so it shows in Apple Mail's quote colour (supports file attachments and optional `reply_html`) |
+| `create_draft` | Create a new draft email in the Drafts folder: plain text + HTML with your mail signature at the end (supports file attachments, optional `body_html`, `signature`) |
+| `create_draft_reply` | Create a reply draft laid out like Apple Mail: HTML + plain text, original quoted with its formatting and inline images, one `Re:`, threading headers; answers the newest message of the thread across all folders (`latest_in_thread`, default on), and if that is your own mail it goes to its recipients; black text forced by Outlook is dropped from the quote so it shows in Apple Mail's quote colour your mail signature goes between the reply and the quote, as with Apple Mail's "Place signature above quoted text" (supports file attachments and optional `reply_html`, `signature`) |
 
 ## How it works
 
@@ -113,6 +113,8 @@ In your MCP-compatible AI assistant, add this server as a remote MCP connection:
 | `OAUTH_ALLOWED_REDIRECT_URIS` | — | Never | Comma-separated redirect URIs a dynamically registered OAuth client may use. Default: the Claude callbacks `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. A loopback entry without a port (e.g. `http://127.0.0.1/callback`) matches any port |
 | `SERVER_URL` | ✅ | Never | Public base URL of this service |
 | `ICLOUD_OWN_ADDRESSES` | — | When aliases change | Comma-separated aliases / custom-domain addresses of the account. Used by `create_draft_reply` to recognise own mail and never address yourself (iCloud IMAP cannot list aliases) |
+| `MAIL_SIGNATURES_DIR` | — | When signatures change | Directory with your Apple Mail signature files (`*.mailsignature` from `~/Library/Mail/V10/MailData/Signatures/`, or `*.html`). Mount it read-only; it holds personal data, never commit it. Name of a signature = file name without extension and without Apple's ` - <UUID>` suffix |
+| `MAIL_SIGNATURE_DEFAULT` | — | — | Signature added when a tool call does not choose one (`signature=""`). Unset = no signature by default. A call can pass `signature="none"`, a full name, or one word that picks exactly one name (e.g. `"phone"`) |
 | `TOKEN_STORE_FILE` | ✅* | Never | Path of the OAuth token store file (in a mounted volume); takes precedence over Redis |
 | `UPSTASH_REDIS_REST_URL` | ✅* | Never | Upstash Redis REST endpoint (alternative to `TOKEN_STORE_FILE`) |
 | `UPSTASH_REDIS_REST_TOKEN` | ✅* | Never | Upstash Redis REST token |

@@ -18,7 +18,7 @@ from email.mime.text import MIMEText
 from email.header import Header
 from email.utils import formatdate, make_msgid, parsedate_to_datetime
 
-from . import reply_builder
+from . import reply_builder, signatures
 
 IMAP_HOST = "imap.mail.me.com"
 IMAP_PORT = 993
@@ -209,32 +209,45 @@ class IMAPClient:
         body: str,
         cc: str = "",
         attachments: list[dict] | None = None,
+        signature: str = "",
+        body_html: str = "",
     ) -> dict:
-        """Append a new draft email to the Drafts folder."""
+        """Append a new draft (plain text + HTML, signature at the end) to Drafts."""
+        sig = signatures.resolve(signature)  # fails before anything is written
 
         def _run(conn):
             my_address = os.environ["ICLOUD_USERNAME"]
-            if attachments:
-                msg: email.message.Message = MIMEMultipart()
-                msg.attach(MIMEText(body, "plain", "utf-8"))
-                for att in attachments:
-                    _attach_part(msg, att)
-            else:
-                msg = MIMEText(body, "plain", "utf-8")
+            msg = reply_builder.build_new_mail(body, signature=sig, body_html=body_html)
             msg["From"]       = my_address
             msg["To"]         = to
-            msg["Subject"]    = subject if subject.isascii() else Header(subject, "utf-8")
-            msg["Date"]       = formatdate(localtime=True)
-            msg["Message-ID"] = make_msgid()
             if cc:
                 msg["Cc"] = cc
-            conn.append(
+            msg["Subject"]    = subject if subject.isascii() else Header(subject, "utf-8")
+            msg["Date"]       = formatdate(localtime=True)
+            msg["Message-ID"] = make_msgid(domain=my_address.rsplit("@", 1)[-1] if "@" in my_address else None)
+            msg = reply_builder.wrap_with_attachments(
+                msg, [_attachment_part(att) for att in attachments or []]
+            )
+            typ, data = conn.append(
                 f'"{DRAFTS_FOLDER}"',
                 "\\Draft",
                 imaplib.Time2Internaldate(time.time()),
                 msg.as_bytes(),
             )
-            return {"ok": True, "draft_to": to, "subject": subject, "attachment_count": len(attachments) if attachments else 0}
+            if typ != "OK":
+                raise ValueError(f"Could not save draft: {data!r}")
+            draft_uid = _appended_uid(data) or self._find_by_message_id(
+                conn, DRAFTS_FOLDER, str(msg["Message-ID"])
+            )
+            return {
+                "ok": True,
+                "uid": draft_uid,
+                "folder": DRAFTS_FOLDER,
+                "draft_to": to,
+                "subject": subject,
+                "signature": sig.name if sig else "",
+                "attachment_count": len(attachments) if attachments else 0,
+            }
 
         return self._with_reconnect(_run)
 
@@ -246,6 +259,7 @@ class IMAPClient:
         attachments: list[dict] | None = None,
         reply_html: str = "",
         latest_in_thread: bool = True,
+        signature: str = "",
     ) -> dict:
         """Fetch the original message and append an Apple-Mail-style reply draft.
 
@@ -259,6 +273,7 @@ class IMAPClient:
         """
         if not reply_text and not reply_html:
             raise ValueError("reply_text or reply_html is required")
+        sig = signatures.resolve(signature)  # fails before anything is written
 
         def _run(conn):
             self._select(conn, folder)
@@ -276,6 +291,7 @@ class IMAPClient:
                 reply_html=reply_html,
                 own=reply_builder.own_addresses(),
                 original_is_own=self._is_sent_folder(conn, reply_folder),
+                signature=sig,
             )
             draft = reply_builder.wrap_with_attachments(
                 draft, [_attachment_part(att) for att in attachments or []]

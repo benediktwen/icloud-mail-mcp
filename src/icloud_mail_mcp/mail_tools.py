@@ -131,10 +131,13 @@ def register_tools(mcp: FastMCP) -> None:
         body: str,
         cc: str = "",
         attachments: list[dict] | None = None,
+        signature: str = "",
+        body_html: str = "",
     ) -> dict:
         """Create a new draft email in the Drafts folder.
 
-        The draft appears in Apple Mail (and any IMAP client) ready to send.
+        The draft appears in Apple Mail (and any IMAP client) ready to send,
+        as plain text + HTML with the mail signature at the end.
         No email is sent; you review and send manually.
 
         Args:
@@ -148,8 +151,21 @@ def register_tools(mcp: FastMCP) -> None:
                 - content_type (str, optional): MIME type, e.g. "application/pdf".
                   Defaults to "application/octet-stream".
                 To attach a file: read it, base64-encode its bytes, pass here.
+            signature: Which mail signature to add. Empty (default) = the
+                configured default signature; "none" = no signature; otherwise
+                a signature name or a word that picks exactly one, e.g.
+                "phone" for the variant with phone number. Do NOT write a
+                signature or sign-off block yourself when a signature is added.
+            body_html: Optional HTML for the body (e.g. with <ul> lists).
+                Replaces the HTML generated from body; the plain-text part
+                still uses body.
+
+        Returns {ok, uid, folder, draft_to, subject, signature, attachment_count}.
         """
-        return _client.create_draft(to=to, subject=subject, body=body, cc=cc, attachments=attachments)
+        return _client.create_draft(
+            to=to, subject=subject, body=body, cc=cc, attachments=attachments,
+            signature=signature, body_html=body_html,
+        )
 
     @mcp.tool()
     def create_draft_reply(
@@ -159,6 +175,7 @@ def register_tools(mcp: FastMCP) -> None:
         attachments: list[dict] | None = None,
         reply_html: str = "",
         latest_in_thread: bool = True,
+        signature: str = "",
     ) -> dict:
         """Create a draft reply to an existing email, laid out like Apple Mail.
 
@@ -193,9 +210,16 @@ def register_tools(mcp: FastMCP) -> None:
                 is empty).
             latest_in_thread: Default true. Set false to answer exactly the
                 message given by uid/folder, even if newer ones exist.
+            signature: Which mail signature to add. Empty (default) = the
+                configured default signature; "none" = no signature; otherwise
+                a signature name or a word that picks exactly one, e.g.
+                "phone" for the variant with phone number. Do NOT write a
+                signature or sign-off block yourself when a signature is added. The signature sits
+                between your reply and the quoted original, as in Apple Mail.
 
         Returns {ok, uid, folder, draft_to, draft_cc, draft_from, subject,
-        inline_images, replied_to, switched_to_latest, attachment_count};
+        inline_images, signature, replied_to, switched_to_latest,
+        attachment_count};
         uid is the draft's UID in Drafts.
         """
         return _client.create_draft_reply(
@@ -205,6 +229,7 @@ def register_tools(mcp: FastMCP) -> None:
             attachments=attachments,
             reply_html=reply_html,
             latest_in_thread=latest_in_thread,
+            signature=signature,
         )
 
     @mcp.tool()
