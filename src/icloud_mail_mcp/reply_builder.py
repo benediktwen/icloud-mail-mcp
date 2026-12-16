@@ -6,6 +6,7 @@ The draft is a ``multipart/alternative`` with a ``text/plain`` part and a
 ``text/html`` part. The HTML part follows Apple Mail's own reply layout:
 
     <reply>
+    <div id="AppleMailSignature"><br></div>
     <div><br><blockquote type="cite">
       <div>On 05.11.2026, at 09:26, Name &lt;addr&gt; wrote:</div>
       <br class="Apple-interchange-newline">
@@ -15,6 +16,10 @@ The draft is a ``multipart/alternative`` with a ``text/plain`` part and a
 Inline images of the original (``cid:``) are carried over in a
 ``multipart/related`` part next to the HTML; ``cid:`` references without a
 matching image part are removed so no broken placeholders appear.
+
+The draft carries no signature. The empty ``AppleMailSignature`` div is the
+slot Apple Mail fills when you pick a signature in the compose window; without
+it Mail appends the signature below the quote.
 """
 
 from __future__ import annotations
@@ -323,19 +328,20 @@ def _msgid_domain(address: str) -> str | None:
     return address.rsplit("@", 1)[1] if "@" in address else None
 
 
+# Apple Mail puts a chosen signature into this element (see module docstring).
+SIGNATURE_SLOT = '<div id="AppleMailSignature"><br></div>'
+
+
 def build_reply(
     original: email.message.Message,
     reply_text: str = "",
     reply_html: str = "",
     own: set[str] | None = None,
     original_is_own: bool = False,
-    signature=None,
 ) -> tuple[email.message.Message, dict]:
     """Return (draft message, summary) for a reply to ``original``.
 
-    ``signature`` (a signatures.Signature or None) goes between the typed
-    reply and the quote, as Apple Mail does with "Place signature above
-    quoted text". The caller attaches files (if any) and appends the draft.
+    The caller attaches files (if any) and appends the draft to Drafts.
     """
     own = own if own is not None else own_addresses()
     to, cc, from_addr = reply_recipients(original, own, original_is_own)
@@ -346,13 +352,10 @@ def build_reply(
     orig_plain, orig_html = body_parts(original)
     if not orig_plain and orig_html:
         orig_plain = html_to_text(orig_html)
-    if signature is not None:
-        typed_plain = f"{typed_plain}\n\n{signature.text}"
     plain = f"{typed_plain}\n\n{attribution}\n\n{quoted_plain(orig_plain)}\n"
 
     # --- html part ------------------------------------------------------
-    reply_markup = reply_html if reply_html else text_to_html(reply_text or html_to_text(reply_html))
-    reply_markup += signature_markup(signature)
+    reply_markup = reply_html if reply_html else text_to_html(typed_plain)
     images = inline_images(original)
     used_cids: set[str] = set()
     if orig_html:
@@ -361,24 +364,33 @@ def build_reply(
         )
     else:
         quote_inner = _plain_quote_html(orig_plain)
-    html_doc = html_document(
+    html_doc = (
+        '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"></head>'
+        f'<body style="{_HTML_BODY_STYLE}">'
         f"{reply_markup}"
+        f"{SIGNATURE_SLOT}"
         '<div><br><blockquote type="cite">'
         f"<div>{html.escape(attribution)}</div>"
         '<br class="Apple-interchange-newline">'
         f"<div>{quote_inner}</div>"
-        "</blockquote></div><br>"
+        "</blockquote></div><br></body></html>"
     )
-    related_parts = []
-    for cid in sorted(used_cids):
-        img = copy.deepcopy(images[cid])
-        # Keep the image inline; drop a filename-based "attachment" disposition.
-        del img["Content-Disposition"]
-        img.add_header("Content-Disposition", "inline")
-        related_parts.append(img)
-    if signature is not None:
-        related_parts.extend(copy.deepcopy(img) for img in signature.images.values())
-    draft = alternative_body(plain, html_doc, related_parts)
+
+    html_part: email.message.Message = MIMEText(html_doc, "html", "utf-8")
+    if used_cids:
+        related = MIMEMultipart("related", type="text/html")
+        related.attach(html_part)
+        for cid in sorted(used_cids):
+            img = copy.deepcopy(images[cid])
+            # Keep the image inline; drop a filename-based "attachment" disposition.
+            del img["Content-Disposition"]
+            img.add_header("Content-Disposition", "inline")
+            related.attach(img)
+        html_part = related
+
+    draft = MIMEMultipart("alternative")
+    draft.attach(MIMEText(plain, "plain", "utf-8"))
+    draft.attach(html_part)
 
     # --- headers --------------------------------------------------------
     subject = reply_subject(decode_mime_header(original.get("Subject", "")))
@@ -406,51 +418,8 @@ def build_reply(
         "draft_from": from_addr,
         "subject": subject,
         "inline_images": len(used_cids),
-        "signature": signature.name if signature is not None else "",
     }
     return draft, summary
-
-
-def html_document(inner: str) -> str:
-    """A full HTML document in Apple Mail's shape around ``inner``."""
-    return (
-        '<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"></head>'
-        f'<body style="{_HTML_BODY_STYLE}">{inner}</body></html>'
-    )
-
-
-def signature_markup(signature) -> str:
-    """Blank line, then the signature block (empty string for no signature)."""
-    if signature is None:
-        return ""
-    return f"<div><br></div><div>{signature.html}</div>"
-
-
-def alternative_body(plain: str, html_doc: str, related_parts: list | None = None) -> email.message.Message:
-    """multipart/alternative of plain text and HTML; inline images in a
-    multipart/related next to the HTML when there are any."""
-    html_part: email.message.Message = MIMEText(html_doc, "html", "utf-8")
-    if related_parts:
-        related = MIMEMultipart("related", type="text/html")
-        related.attach(html_part)
-        for part in related_parts:
-            del part["MIME-Version"]
-            related.attach(part)
-        html_part = related
-    body = MIMEMultipart("alternative")
-    body.attach(MIMEText(plain, "plain", "utf-8"))
-    body.attach(html_part)
-    return body
-
-
-def build_new_mail(body: str, signature=None, body_html: str = "") -> email.message.Message:
-    """Body of a new mail: plain + HTML (Apple Mail layout), signature at the end."""
-    typed = body if body else html_to_text(body_html)
-    plain = f"{typed}\n\n{signature.text}\n" if signature is not None else f"{typed}\n"
-    markup = body_html if body_html else text_to_html(typed)
-    html_doc = html_document(markup + signature_markup(signature))
-    images = [copy.deepcopy(img) for img in signature.images.values()] if signature is not None else []
-    return alternative_body(plain, html_doc, images)
 
 
 def wrap_with_attachments(draft: email.message.Message, attachments: list[email.message.Message]) -> email.message.Message:

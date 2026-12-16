@@ -350,3 +350,10 @@ def test_latest_in_thread_none_when_message_is_newest():
     last = _header_msg("<c@x>", "Mon, 9 Nov 2026 12:57:01 +0100", refs="<a@x> <b@x>")
     mailbox = {"INBOX": {}, "Sent Messages": {"143": last}}
     assert IMAPClient()._latest_in_thread(_ThreadConn(mailbox), last) is None
+
+
+def test_signature_slot_between_reply_and_quote():
+    draft, _ = rb.build_reply(_html_mail(), reply_text="Hallo", own=OWN)
+    _, _, html = _parts(draft)
+    assert html.count('id="AppleMailSignature"') == 1
+    assert html.index("Hallo") < html.index('id="AppleMailSignature"') < html.index("<blockquote")
