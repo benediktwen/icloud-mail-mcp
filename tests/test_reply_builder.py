@@ -357,3 +357,4 @@ def test_signature_slot_between_reply_and_quote():
     _, _, html = _parts(draft)
     assert html.count('id="AppleMailSignature"') == 1
     assert html.index("Hallo") < html.index('id="AppleMailSignature"') < html.index("<blockquote")
+    assert '<div><br></div><div id="AppleMailSignature"><br></div><div><br></div>' in html

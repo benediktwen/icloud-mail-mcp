@@ -6,7 +6,9 @@ The draft is a ``multipart/alternative`` with a ``text/plain`` part and a
 ``text/html`` part. The HTML part follows Apple Mail's own reply layout:
 
     <reply>
+    <div><br></div>
     <div id="AppleMailSignature"><br></div>
+    <div><br></div>
     <div><br><blockquote type="cite">
       <div>On 05.11.2026, at 09:26, Name &lt;addr&gt; wrote:</div>
       <br class="Apple-interchange-newline">
@@ -329,7 +331,8 @@ def _msgid_domain(address: str) -> str | None:
 
 
 # Apple Mail puts a chosen signature into this element (see module docstring).
-SIGNATURE_SLOT = '<div id="AppleMailSignature"><br></div>'
+# The empty lines around it keep one blank line above and below the signature.
+SIGNATURE_SLOT = '<div><br></div><div id="AppleMailSignature"><br></div><div><br></div>'
 
 
 def build_reply(
